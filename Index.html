@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ระบบนับสต็อกสินค้า (Barcode Scanner)</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- HTML5-QRCode Library -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    #reader video { object-fit: cover !important; border-radius: 0.5rem; }
+    .scanner-laser {
+      position: absolute;
+      top: 50%;
+      left: 10%;
+      right: 10%;
+      height: 2px;
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+      animation: scanLaser 2s infinite ease-in-out;
+    }
+    @keyframes scanLaser {
+      0%, 100% { transform: translateY(-45px); opacity: 0.8; }
+      50% { transform: translateY(45px); opacity: 1; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col items-center justify-start p-0 sm:p-4">
+
+  <div class="w-full max-w-md bg-white sm:rounded-2xl shadow-xl min-h-screen sm:min-h-0 sm:border border-slate-200 flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20">
+      <div class="flex items-center space-x-2">
+        <div class="w-7 h-7 bg-emerald-500 rounded-lg flex items-center justify-center text-white">
+          <i class="fa-solid fa-barcode text-sm"></i>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold leading-none">ระบบนับสต็อกสินค้า</h1>
+          <p class="text-[10px] text-slate-400">บันทึกลง Google Sheets แบบเรียลไทม์</p>
+        </div>
+      </div>
+      <button onclick="showCameraHelp()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-md border border-slate-700">
+        <i class="fa-regular fa-circle-question text-sm"></i> ช่วยเหลือ
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="p-4 space-y-4 flex-1">
+
+      <!-- แจ้งเตือนเมื่อยังไม่ตั้งค่า URL -->
+      <div id="configAlert" class="hidden bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5 text-rose-800 text-[11px] flex items-start gap-2">
+        <i class="fa-solid fa-triangle-exclamation text-rose-600 mt-0.5 shrink-0 text-sm"></i>
+        <div>
+          <strong class="block font-semibold">ยังไม่ได้ตั้งค่า Web App URL</strong>
+          <span>เปิดไฟล์นี้แล้วแก้ค่า <code>WEBAPP_URL</code> ในสคริปต์ด้านล่างให้เป็นลิงก์ /exec ของ Apps Script ก่อนใช้งาน</span>
+        </div>
+      </div>
+
+      <!-- แจ้งเตือนเมื่อเปิดใน LINE/FB -->
+      <div id="inAppBrowserAlert" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 text-amber-800 text-[11px] flex items-start gap-2">
+        <i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-sm"></i>
+        <div>
+          <strong class="block font-semibold">แนะนำเปิดด้วย Chrome / Safari</strong>
+          <span>หากเปิดในแอป LINE ให้กดปุ่ม <strong>⋮</strong> มุมขวาบน แล้วเลือก <strong>"เปิดด้วยเบราว์เซอร์เริ่มต้น"</strong> เพื่อให้ใช้กล้องได้</span>
+        </div>
+      </div>
+
+      <!-- ส่วนกล้องสแกนบาร์โค้ด -->
+      <div class="bg-slate-900 rounded-xl p-3 text-white relative shadow-inner">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-camera text-emerald-400"></i> กล้องสแกนบาร์โค้ด
+          </span>
+          <div class="flex items-center gap-1.5">
+            <label class="text-[11px] px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer flex items-center gap-1">
+              <i class="fa-solid fa-image text-emerald-400"></i>
+              <span>อัปโหลดรูป</span>
+              <input type="file" id="fileQrInput" accept="image/*" onchange="scanImageFile(this)" class="hidden">
+            </label>
+            <button id="btnSwitchCamera" onclick="switchCamera()" class="text-[11px] px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+              <i class="fa-solid fa-rotate mr-1"></i> สลับกล้อง
+            </button>
+            <button id="btnToggleScanner" onclick="toggleScanner()" class="text-[11px] px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium shadow-sm">
+              <i class="fa-solid fa-power-off mr-1"></i> ปิดกล้อง
+            </button>
+          </div>
+        </div>
+
+        <div class="relative bg-black rounded-lg overflow-hidden flex items-center justify-center min-h-[220px]">
+          <div id="reader" class="w-full"></div>
+          <div id="scannerOverlay" class="scanner-laser pointer-events-none hidden"></div>
+          <div id="cameraLoading" class="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-slate-300 text-xs p-4 text-center gap-2.5">
+            <button type="button" onclick="initScanner()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-lg shadow flex items-center justify-center gap-2">
+              <i class="fa-solid fa-camera"></i> แตะเพื่อเปิดกล้อง
+            </button>
+            <span class="text-[10px] text-slate-400">ต้องแตะปุ่มก่อน เบราว์เซอร์มือถือถึงจะอนุญาตกล้อง</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ฟอร์มกรอกข้อมูล -->
+      <form id="stockForm" onsubmit="handleFormSubmit(event)" class="space-y-3.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">
+            <i class="fa-solid fa-barcode text-emerald-600 mr-1"></i> รหัสสินค้า (Barcode) <span class="text-red-500">*</span>
+          </label>
+          <input type="text" id="barcodeInput" required placeholder="สแกนหรือพิมพ์รหัสบาร์โค้ด" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none shadow-sm">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">
+            <i class="fa-solid fa-cubes text-emerald-600 mr-1"></i> จำนวนที่นับได้ <span class="text-red-500">*</span>
+          </label>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="adjustQty(-1)" class="w-10 h-10 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-lg flex items-center justify-center">-</button>
+            <input type="number" id="quantityInput" value="1" min="1" required class="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-center text-lg font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+            <button type="button" onclick="adjustQty(1)" class="w-10 h-10 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-lg flex items-center justify-center">+</button>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 mt-2">
+            <button type="button" onclick="addQty(1)" class="py-1 bg-white border border-slate-300 rounded text-xs text-slate-600 hover:bg-emerald-50">+1</button>
+            <button type="button" onclick="addQty(5)" class="py-1 bg-white border border-slate-300 rounded text-xs text-slate-600 hover:bg-emerald-50">+5</button>
+            <button type="button" onclick="addQty(10)" class="py-1 bg-white border border-slate-300 rounded text-xs text-slate-600 hover:bg-emerald-50">+10</button>
+            <button type="button" onclick="setQty(1)" class="py-1 bg-white border border-slate-300 rounded text-xs text-slate-600 hover:bg-emerald-50">รีเซ็ต (1)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">ชื่อสินค้า (ถ้ามี)</label>
+            <input type="text" id="productNameInput" placeholder="เช่น กาแฟกระป๋อง" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs">
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">สถานที่ / โซน</label>
+            <input type="text" id="locationInput" value="คลังสินค้า A" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs">
+          </div>
+        </div>
+
+        <button type="submit" id="btnSubmit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2">
+          <i id="btnSubmitIcon" class="fa-solid fa-cloud-arrow-up"></i>
+          <span id="btnSubmitText">บันทึกลง Google Sheets</span>
+        </button>
+      </form>
+
+      <!-- ประวัติการสแกนล่าสุด -->
+      <div class="space-y-2 pt-2">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-600">
+          <span><i class="fa-solid fa-clock-rotate-left mr-1"></i> รายการล่าสุด</span>
+          <span id="totalCountBadge" class="text-[10px] bg-slate-200 px-2 py-0.5 rounded-full text-slate-600">นับแล้ว 0 รายการ</span>
+        </div>
+        <div id="recentLogContainer" class="space-y-1.5 max-h-48 overflow-y-auto">
+          <div id="emptyLogText" class="text-center py-4 text-xs text-slate-400">ยังไม่มีประวัติการนับ</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // ==========================================================
+    // ตั้งค่านี้: วางลิงก์ Web App (/exec) ของ Apps Script ที่นี่
+    // เช่น "https://script.google.com/macros/s/AKfycbxxxxxxxxxxxx/exec"
+    // หาได้จาก Apps Script > Deploy > Manage deployments > Web app URL
+    // ==========================================================
+    const WEBAPP_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
+
+    let html5QrCode = null;
+    let isScannerRunning = false;
+    let availableCameras = [];
+    let currentCameraIndex = 0;
+    let currentCameraId = null;
+    let scanHistory = [];
+
+    window.addEventListener('DOMContentLoaded', () => {
+      checkConfig();
+      checkInAppBrowser();
+      // หมายเหตุ: ไม่เรียก initScanner() อัตโนมัติแล้ว
+      // ผู้ใช้ต้องแตะปุ่ม "แตะเพื่อเปิดกล้อง" เอง เพื่อให้เบราว์เซอร์มือถือ
+      // (โดยเฉพาะ iOS Safari) นับเป็นการกระทำของผู้ใช้ (user gesture)
+      // แล้วยอมขึ้น prompt ขอสิทธิ์กล้องให้
+    });
+
+    function checkConfig() {
+      if (!WEBAPP_URL || WEBAPP_URL.indexOf('PASTE_YOUR') === 0) {
+        document.getElementById('configAlert')?.classList.remove('hidden');
+      }
+    }
+
+    function checkInAppBrowser() {
+      const ua = navigator.userAgent || navigator.vendor || window.opera || '';
+      if (/Line|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua)) {
+        document.getElementById('inAppBrowserAlert')?.classList.remove('hidden');
+      }
+    }
+
+    function playBeep() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 1800;
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.09);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.1);
+        if (navigator.vibrate) navigator.vibrate(80);
+      } catch (e) {}
+    }
+
+    async function initScanner() {
+      const cameraLoading = document.getElementById('cameraLoading');
+      const scannerOverlay = document.getElementById('scannerOverlay');
+      cameraLoading.innerHTML = `
+        <i class="fa-solid fa-circle-notch fa-spin text-2xl text-emerald-400"></i>
+        <span class="font-medium">กำลังเตรียมกล้องสแกน...</span>`;
+      try {
+        if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+        const qrConfig = { fps: 15, qrbox: { width: 250, height: 160 }, aspectRatio: 1.5 };
+        await html5QrCode.start({ facingMode: "environment" }, qrConfig, (text) => onScanSuccess(text), () => {});
+        isScannerRunning = true;
+        cameraLoading.classList.add('hidden');
+        scannerOverlay.classList.remove('hidden');
+        try {
+          const devices = await Html5Qrcode.getCameras();
+          if (devices && devices.length > 0) availableCameras = devices;
+        } catch(e) {}
+      } catch (err) {
+        showCameraErrorUI(err);
+      }
+    }
+
+    function showCameraErrorUI(err) {
+      const cameraLoading = document.getElementById('cameraLoading');
+      document.getElementById('scannerOverlay')?.classList.add('hidden');
+      cameraLoading.classList.remove('hidden');
+      cameraLoading.innerHTML = `
+        <div class="space-y-2 max-w-xs">
+          <div class="w-10 h-10 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto text-lg"><i class="fa-solid fa-camera-slash"></i></div>
+          <div class="text-rose-300 font-semibold text-xs">ไม่สามารถเปิดกล้องได้</div>
+          <p class="text-[11px] text-slate-300">โปรดอนุญาตสิทธิ์กล้อง (เช็คที่ไอคอนแม่กุญแจข้าง URL) หรือใช้ปุ่มถ่ายภาพสำรอง</p>
+          <button type="button" onclick="initScanner()" class="w-full py-2 bg-emerald-600 text-white font-semibold text-xs rounded-lg shadow">แตะเพื่อลองเปิดกล้องอีกครั้ง</button>
+          <label class="w-full py-2 bg-slate-800 text-slate-200 border border-slate-700 text-xs rounded-lg block cursor-pointer">
+            <i class="fa-solid fa-image text-emerald-400 mr-1"></i> เลือกถ่ายรูปบาร์โค้ด
+            <input type="file" accept="image/*" onchange="scanImageFile(this)" class="hidden">
+          </label>
+        </div>`;
+    }
+
+    async function switchCamera() {
+      if (!html5QrCode || availableCameras.length < 2) return;
+      currentCameraIndex = (currentCameraIndex + 1) % availableCameras.length;
+      const nextId = availableCameras[currentCameraIndex].id;
+      try {
+        await html5QrCode.stop();
+        const qrConfig = { fps: 15, qrbox: { width: 250, height: 160 }, aspectRatio: 1.5 };
+        await html5QrCode.start(nextId, qrConfig, (text) => onScanSuccess(text), () => {});
+      } catch (e) {}
+    }
+
+    async function toggleScanner() {
+      const btn = document.getElementById('btnToggleScanner');
+      if (isScannerRunning) {
+        try { await html5QrCode.stop(); } catch (e) {}
+        isScannerRunning = false;
+        document.getElementById('scannerOverlay')?.classList.add('hidden');
+        btn.innerHTML = '<i class="fa-solid fa-power-off mr-1"></i> เปิดกล้อง';
+      } else {
+        await initScanner();
+        btn.innerHTML = '<i class="fa-solid fa-power-off mr-1"></i> ปิดกล้อง';
+      }
+    }
+
+    async function scanImageFile(input) {
+      if (!input.files || input.files.length === 0) return;
+      try {
+        Swal.fire({ title: 'กำลังสแกนรูปภาพ...', didOpen: () => Swal.showLoading() });
+        if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+        const decodedText = await html5QrCode.scanFile(input.files[0], true);
+        Swal.close();
+        onScanSuccess(decodedText);
+      } catch (err) {
+        Swal.close();
+        Swal.fire({ icon: 'error', title: 'อ่านบาร์โค้ดไม่สำเร็จ', text: 'กรุณาถ่ายภาพบาร์โค้ดให้ชัดเจนและสว่างพอ' });
+      } finally { input.value = ''; }
+    }
+
+    function onScanSuccess(decodedText) {
+      playBeep();
+      const input = document.getElementById('barcodeInput');
+      input.value = decodedText;
+      input.classList.add('ring-2', 'ring-emerald-500', 'bg-emerald-50');
+      setTimeout(() => input.classList.remove('ring-2', 'ring-emerald-500', 'bg-emerald-50'), 600);
+      document.getElementById('quantityInput').focus();
+      document.getElementById('quantityInput').select();
+      Swal.fire({ toast: true, position: 'top', icon: 'success', title: 'สแกนสำเร็จ: ' + decodedText, showConfirmButton: false, timer: 1500 });
+    }
+
+    function adjustQty(amount) {
+      const input = document.getElementById('quantityInput');
+      input.value = Math.max(1, (parseInt(input.value) || 0) + amount);
+    }
+    function addQty(amount) {
+      const input = document.getElementById('quantityInput');
+      input.value = (parseInt(input.value) || 0) + amount;
+    }
+    function setQty(val) { document.getElementById('quantityInput').value = val; }
+
+    async function handleFormSubmit(e) {
+      e.preventDefault();
+      const barcode = document.getElementById('barcodeInput').value.trim();
+      const quantity = parseInt(document.getElementById('quantityInput').value) || 1;
+      const productName = document.getElementById('productNameInput').value.trim();
+      const location = document.getElementById('locationInput').value.trim();
+
+      if (!barcode) return;
+      if (!WEBAPP_URL || WEBAPP_URL.indexOf('PASTE_YOUR') === 0) {
+        Swal.fire({ icon: 'error', title: 'ยังไม่ได้ตั้งค่า Web App URL', text: 'แก้ค่า WEBAPP_URL ในไฟล์ก่อนใช้งาน' });
+        return;
+      }
+
+      setLoading(true);
+      const payload = { barcode, quantity, productName: productName || '-', location, unit: 'ชิ้น', remark: 'Mobile Web App' };
+
+      try {
+        const res = await fetch(WEBAPP_URL, {
+          method: 'POST',
+          // สำคัญ: ใช้ text/plain เพื่อให้เป็น "simple request" ไม่โดน CORS preflight บล็อก
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        setLoading(false);
+        if (data && data.status === 'success') {
+          Swal.fire({ icon: 'success', title: 'บันทึกสำเร็จ!', text: 'รหัส ' + data.barcode + ' บันทึกลง Sheet แล้ว', timer: 1800, showConfirmButton: false });
+          addToHistory(payload);
+          document.getElementById('barcodeInput').value = '';
+          document.getElementById('barcodeInput').focus();
+        } else {
+          Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: data ? data.message : 'บันทึกไม่สำเร็จ' });
+        }
+      } catch (err) {
+        setLoading(false);
+        Swal.fire({ icon: 'error', title: 'เชื่อมต่อไม่สำเร็จ', text: err.message });
+      }
+    }
+
+    function setLoading(isLoading) {
+      const btn = document.getElementById('btnSubmit');
+      btn.disabled = isLoading;
+      btn.classList.toggle('opacity-75', isLoading);
+      document.getElementById('btnSubmitText').innerText = isLoading ? 'กำลังบันทึก...' : 'บันทึกลง Google Sheets';
+    }
+
+    function addToHistory(item) {
+      scanHistory.unshift(item);
+      document.getElementById('emptyLogText')?.remove();
+      const el = document.createElement('div');
+      el.className = 'p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs';
+      el.innerHTML = `
+        <div>
+          <div class="font-mono font-semibold text-slate-800">${item.barcode}</div>
+          <div class="text-[11px] text-slate-500">${item.productName} &bull; ${item.location}</div>
+        </div>
+        <div class="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">+${item.quantity} ${item.unit}</div>`;
+      document.getElementById('recentLogContainer').prepend(el);
+      document.getElementById('totalCountBadge').innerText = 'นับแล้ว ' + scanHistory.length + ' รายการ';
+    }
+
+    function showCameraHelp() {
+      Swal.fire({
+        title: '<strong>วิธีใช้งาน & ปัญหากล้อง</strong>',
+        icon: 'info',
+        html: `
+          <div class="text-left text-xs space-y-2 text-slate-700">
+            <p><strong>1. หากเปิดจาก LINE:</strong> ให้กด <strong>⋮</strong> มุมขวาบน &gt; เลือก <strong>"เปิดด้วยเบราว์เซอร์อื่น"</strong></p>
+            <p><strong>2. อนุญาตกล้อง:</strong> กดไอคอนแม่กุญแจ 🔒 ข้างแถบ URL &gt; เลือกเปิดสิทธิ์กล้อง (Allow)</p>
+            <p><strong>3. หรือกด "อัปโหลดรูป":</strong> เพื่อถ่ายภาพบาร์โค้ดผ่านกล้องมือถือแทนได้ 100%</p>
+          </div>`,
+        confirmButtonColor: '#059669'
+      });
+    }
+  </script>
+</body>
+</html>
